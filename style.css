@@ -10,3 +10,9 @@ input::-webkit-date-and-time-value{text-align:left}
 .swipe-actions button{flex:1;border-radius:0;background:#6876dc;color:white;padding:8px}
 .swipe-actions .delete-action{background:#d94e60}
 article .swipe-toggle{background:transparent;color:#9298a6;padding:6px;min-width:28px}
+#splash{position:fixed;inset:0;z-index:100;background:radial-gradient(ellipse at 50% 30%,#fffef6,#f0f2df);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;padding-bottom:calc(28px + env(safe-area-inset-bottom));text-align:center}
+.splash-art{width:min(64vw,290px);aspect-ratio:1;border-radius:30%;padding:10px;background:#ffffffa0;box-shadow:0 25px 65px #57633124;transform:rotate(-4deg)}
+.splash-art img{width:100%;height:100%;display:block;object-fit:cover;border-radius:28%}
+#splash h1{font-size:clamp(34px,8vw,48px);line-height:1.25;letter-spacing:2px;color:#34482c;margin:32px 0 8px}
+#splash p{color:#718160;font-size:14px;letter-spacing:1px}
+.loading-dots{display:flex;gap:7px;margin-top:28px}.loading-dots i{width:6px;height:6px;border-radius:50%;background:#819668;animation:breathe 1.2s infinite}.loading-dots i:nth-child(2){animation-delay:.2s}.loading-dots i:nth-child(3){animation-delay:.4s}@keyframes breathe{50%{opacity:.25;transform:translateY(-4px)}}@media(prefers-reduced-motion:reduce){.loading-dots i{animation:none}}
