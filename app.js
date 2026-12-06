@@ -1,5 +1,8 @@
 const el=id=>document.getElementById(id);
-let tasks=[],who='',key='',mode='all',editing=null;
+let tasks=[],who='',key='',mode='mine',editing=null;
+let calendarMode=false,selectedDay='',month=new Date(Date.now()+8*3600000).toISOString().slice(0,7);
+const priorities={normal:'普通',important:'重要',urgent:'紧急'};
+const dateLabel=d=>d?d+' 星期'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()]:'日期待定';
 const msg=s=>el('feedback').textContent=s;
 async function api(path,data){
  const storageKey='family-todo:session:'+location.pathname.split('/')[1];
@@ -15,33 +18,36 @@ async function api(path,data){
  if(!res.ok)throw Error(v.error||'网络请求失败');return v;
 }
 async function refresh(){
- const v=await api('list');tasks=v.tasks;who=v.who;key=v.publicKey;el('login').hidden=true;el('app').hidden=false;el('add').hidden=false;render();
+ const v=await api('list?month='+month);tasks=v.tasks;who=v.who;key=v.publicKey;el('appTitle').textContent=v.title;document.title=v.title;el('rename').hidden=false;el('login').hidden=true;el('app').hidden=false;el('add').hidden=false;render();
 }
 const today=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 function render(){
  const list=el('list');list.replaceChildren();
- for(const m of ['all','mine','history'])el(m).setAttribute('aria-pressed',m===mode);
- const rows=tasks.filter(t=>mode==='history'?t.done:!t.done&&(mode!=='mine'||t.owner.includes(who))).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
+ for(const m of ['all','mine','other','together','history'])el(m).setAttribute('aria-pressed',m===mode);
+ const ownerMatch=t=>mode==='mine'?t.owner.includes(who):mode==='other'?t.owner.includes(who==='1'?'2':'1'):mode==='together'?t.owner==='12':true;
+ const filtered=tasks.filter(t=>(mode==='history'?!!t.done:!t.done)&&ownerMatch(t));
+ renderCalendar(filtered);
+ const rows=filtered.filter(t=>!calendarMode||(t.date?.startsWith(month)&&(!selectedDay||t.date===selectedDay))).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
  const groups=new Map();
  for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
  for(const [group,items] of groups){const h=document.createElement('h2');h.textContent=group;list.append(h);
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
- note.textContent=[t.date||'日期待定',t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'每两个月':''].filter(Boolean).join(' · ');
- if(group==='待改期')note.className='due';info.append(name,note);card.append(info);
+ note.textContent=[dateLabel(t.date),t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'每两个月':''].filter(Boolean).join(' · ');
+ if(group==='待改期')note.className='due';const badge=document.createElement('span');badge.className='badge '+(t.priority||'normal');badge.textContent=priorities[t.priority||'normal'];info.append(name,note,badge);card.append(info);
  if(!t.done){const edit=document.createElement('button');edit.textContent=group==='待改期'?'改期':'编辑';edit.onclick=()=>openForm(t);card.append(edit);
  const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=async()=>{finish.disabled=true;try{await api('done',{id:t.id,rev:t.rev});await refresh()}catch(e){msg(e.message);await refresh()}};card.append(finish)}list.append(card)}}
  if(!rows.length){const p=document.createElement('p');p.textContent='这里还没有事项';list.append(p)}
 }
-for(const m of ['all','mine','history'])el(m).onclick=()=>{mode=m;render()};
+for(const m of ['all','mine','other','together','history'])el(m).onclick=()=>{mode=m;render()};
 el('signin').onsubmit=async e=>{e.preventDefault();try{await api('login',{code:el('code').value});el('code').value='';msg('');await refresh()}catch(e){msg(e.message)}};
 for(const [i,d] of [...'日一二三四五六'].entries()){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=i;l.append(c,d);el('days').append(l)}
 function fields(){el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||!!editing}
 el('repeat').onchange=el('owner').onchange=fields;
 function openForm(t){editing=t;el('formError').textContent='';el('heading').textContent=t?(t.series?'编辑本次训练':'编辑事项'):'新建事项';
- el('titleField').value=t?.title||'';el('date').value=t?.date||'';el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
+ el('priority').value=t?.priority||'normal';el('titleField').value=t?.title||'';el('date').value=t?.date||'';el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
  el('individual').checked=!!t?.individual;for(const c of el('days').querySelectorAll('input'))c.checked=t?.days.includes(+c.value)||false;fields();el('dialog').showModal()}
 el('add').onclick=()=>openForm(null);el('cancel').onclick=()=>el('dialog').close();
-el('edit').onsubmit=async e=>{e.preventDefault();const v={title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
+el('edit').onsubmit=async e=>{e.preventDefault();const v={priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
  try{await api(editing?'edit':'create',{...v,id:editing?.id,rev:editing?.rev});el('dialog').close();await refresh()}catch(e){el('formError').textContent=e.message}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>msg(e.message));
 el('notify').onclick=async()=>{try{if(!('PushManager' in window)||!('Notification' in window))throw Error('请从 iPhone 主屏幕打开此清单');
@@ -50,3 +56,40 @@ el('notify').onclick=async()=>{try{if(!('PushManager' in window)||!('Notificatio
 el('test').onclick=async()=>{try{await api('test',{});msg('测试通知已提交给 Apple')}catch(e){msg(e.message)}};
 refresh().catch(e=>{if(el('login').hidden)msg(e.message)});setInterval(()=>{if(!document.hidden&&el('login').hidden)refresh().catch(e=>msg(e.message))},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&who)refresh().catch(e=>msg(e.message))});
+
+function renderCalendar(rows){
+ el('calendar').hidden=!calendarMode;
+ el('listView').setAttribute('aria-pressed',!calendarMode);
+ el('calendarView').setAttribute('aria-pressed',calendarMode);
+ if(!calendarMode)return;
+ el('monthLabel').textContent=month.replace('-',' 年 ')+' 月';
+ el('dayLabel').textContent=selectedDay?dateLabel(selectedDay):'点日期查看当天事项';
+ el('clearDay').hidden=!selectedDay;
+ const grid=el('calendarGrid');grid.replaceChildren();
+ for(const day of '一二三四五六日'){const text=document.createElement('span');text.textContent=day;grid.append(text)}
+ const first=new Date(month+'-01T00:00:00Z');
+ for(let i=0;i<(first.getUTCDay()+6)%7;i++)grid.append(document.createElement('span'));
+ const last=new Date(first);last.setUTCMonth(last.getUTCMonth()+1,0);
+ for(let i=1;i<=last.getUTCDate();i++){
+  const date=month+'-'+String(i).padStart(2,'0'),button=document.createElement('button');
+  button.textContent=String(i);button.className=date===today()?'current':'';
+  button.setAttribute('aria-pressed',selectedDay===date);
+  const items=rows.filter(t=>t.date===date);
+  button.setAttribute('aria-label',dateLabel(date)+'，'+items.length+'项');
+  for(const t of items){const line=document.createElement('span');line.className='event '+(t.priority||'normal');line.textContent=(t.done?'✓ ':'')+t.title;line.title=t.title;button.append(line)}
+  button.onclick=()=>{selectedDay=date;render()};grid.append(button);
+ }
+}
+async function changeMonth(offset){
+ const date=new Date(month+'-01T00:00:00Z');date.setUTCMonth(date.getUTCMonth()+offset);
+ const next=date.toISOString().slice(0,7),previous=month;month=next;selectedDay='';
+ try{await refresh();msg('')}catch(e){month=previous;msg(e.message)}
+}
+el('calendarView').onclick=()=>{calendarMode=true;render()};
+el('listView').onclick=()=>{calendarMode=false;selectedDay='';render()};
+el('prevMonth').onclick=()=>changeMonth(-1);el('nextMonth').onclick=()=>changeMonth(1);
+el('thisMonth').onclick=()=>{month=today().slice(0,7);selectedDay='';refresh().catch(e=>msg(e.message))};
+el('clearDay').onclick=()=>{selectedDay='';render()};
+el('rename').onclick=()=>{el('newTitle').value=el('appTitle').textContent;el('titleError').textContent='';el('titleDialog').showModal()};
+el('cancelTitle').onclick=()=>el('titleDialog').close();
+el('titleForm').onsubmit=async e=>{e.preventDefault();try{await api('settings',{title:el('newTitle').value});el('titleDialog').close();await refresh()}catch(e){el('titleError').textContent=e.message}};
