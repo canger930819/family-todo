@@ -28,9 +28,10 @@ function render(){
  const ownerMatch=t=>mode==='mine'?t.owner.includes(who):mode==='other'?t.owner===(who==='1'?'2':'1'):mode==='together'?t.owner==='12':true;
  const filtered=tasks.filter(t=>(statusMode==='all'||(statusMode==='done'?!!t.done:!t.done))&&ownerMatch(t));
  renderCalendar(filtered);
- const rows=filtered.filter(t=>!calendarMode||(t.date?.startsWith(month)&&(!selectedDay||t.date===selectedDay))).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
+ const horizon=new Date(Date.parse(today()+'T00:00:00Z')+14*86400000).toISOString().slice(0,10);
+ const rows=filtered.filter(t=>calendarMode?(t.date?.startsWith(month)&&(!selectedDay||t.date===selectedDay)):(t.done||!t.date||t.date<=horizon)).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
  const groups=new Map();
- for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
+ for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来（近14天内）';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
  for(const [group,items] of groups){const h=document.createElement('h2');h.textContent=group;list.append(h);
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
  note.textContent=[t.privateTo?'仅我可见':'',dateLabel(t.date),t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'完成后每两个月':t.repeat==='weekly'?'每周 '+t.days.map(d=>'日一二三四五六'[d]).join('、'):t.repeat==='monthly'?'每月':t.repeat==='yearly'?'每年':t.repeat==='custom'?'每 '+t.interval+' 天':''].filter(Boolean).join(' · ');
