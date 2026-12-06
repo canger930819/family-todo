@@ -19,3 +19,5 @@ article .swipe-toggle{background:transparent;color:#9298a6;padding:6px;min-width
 html{overscroll-behavior-y:contain}
 #pullStatus{text-align:center;color:#6d7e57;padding:12px;font-size:14px}
 .privacy-option{background:#eff3e8;padding:12px;border-radius:12px}
+
+#feedback{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:max-content;max-width:calc(100vw - 48px);margin:0;padding:16px 22px;border:0;border-radius:16px;background:#253a36f5;color:#fff;box-shadow:0 12px 48px #152f3633;z-index:1000;font-size:15px;text-align:center;pointer-events:none}#feedback::backdrop{background:transparent;pointer-events:none}
