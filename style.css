@@ -16,3 +16,6 @@ article .swipe-toggle{background:transparent;color:#9298a6;padding:6px;min-width
 #splash h1{font-size:clamp(34px,8vw,48px);line-height:1.25;letter-spacing:2px;color:#34482c;margin:32px 0 8px}
 #splash p{color:#718160;font-size:14px;letter-spacing:1px}
 .loading-dots{display:flex;gap:7px;margin-top:28px}.loading-dots i{width:6px;height:6px;border-radius:50%;background:#819668;animation:breathe 1.2s infinite}.loading-dots i:nth-child(2){animation-delay:.2s}.loading-dots i:nth-child(3){animation-delay:.4s}@keyframes breathe{50%{opacity:.25;transform:translateY(-4px)}}@media(prefers-reduced-motion:reduce){.loading-dots i{animation:none}}
+html{overscroll-behavior-y:contain}
+#pullStatus{text-align:center;color:#6d7e57;padding:12px;font-size:14px}
+.privacy-option{background:#eff3e8;padding:12px;border-radius:12px}

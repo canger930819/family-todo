@@ -33,7 +33,7 @@ function render(){
  for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
  for(const [group,items] of groups){const h=document.createElement('h2');h.textContent=group;list.append(h);
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
- note.textContent=[dateLabel(t.date),t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'完成后每两个月':t.repeat==='weekly'?'每周 '+t.days.map(d=>'日一二三四五六'[d]).join('、'):t.repeat==='monthly'?'每月':t.repeat==='yearly'?'每年':t.repeat==='custom'?'每 '+t.interval+' 天':''].filter(Boolean).join(' · ');
+ note.textContent=[t.privateTo?'仅我可见':'',dateLabel(t.date),t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'完成后每两个月':t.repeat==='weekly'?'每周 '+t.days.map(d=>'日一二三四五六'[d]).join('、'):t.repeat==='monthly'?'每月':t.repeat==='yearly'?'每年':t.repeat==='custom'?'每 '+t.interval+' 天':''].filter(Boolean).join(' · ');
  if(group==='待改期')note.className='due';const badge=document.createElement('span');badge.className='badge '+(t.priority||'normal');badge.textContent=priorities[t.priority||'normal'];info.append(name,note,badge);card.append(info);
  if(!t.done){ const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=async()=>{finish.disabled=true;try{await api('done',{id:t.id,rev:t.rev});await refresh()}catch(e){msg(e.message);await refresh()}};card.append(finish)}list.append(swipeRow(card,t))}}
  if(!rows.length){const p=document.createElement('p');p.textContent='这里还没有事项';list.append(p)}
@@ -42,14 +42,14 @@ el('ownerFilter').onchange=e=>{mode=e.target.value;render()};
 el('statusFilter').onchange=e=>{statusMode=e.target.value;render()};
 el('signin').onsubmit=async e=>{e.preventDefault();try{await api('login',{code:el('code').value});el('code').value='';msg('');await refresh()}catch(e){msg(e.message)}};
 for(const [i,d] of [...'日一二三四五六'].entries()){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=i;l.append(c,d);el('days').append(l)}
-function fields(){el('intervalLabel').hidden=el('repeat').value!=='custom';el('interval').disabled=!!editing&&el('editScope').value!=='future';const future=el('editScope').value==='future';el('repeat').disabled=!!editing&&el('editScope').value!=='future';el('repeat').querySelector('[value=weekly]').disabled=!!editing&&!future;el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||(!!editing&&!future)}
-el('repeat').onchange=el('owner').onchange=el('editScope').onchange=fields;
-function openForm(t){editing=t;el('interval').value=t?.interval||1;el('repeat').querySelector('[value=months]').hidden=t?.repeat!=='months';el('editScope').value='single';el('scopeLabel').hidden=!t||t.repeat==='once';el('formError').textContent='';el('heading').textContent=t?(t.repeat!=='once'?'编辑循环事项':'编辑事项'):'新建事项';
+function fields(){el('owner').disabled=el('privateTask').checked;if(el('privateTask').checked){el('owner').value=who;el('individual').checked=false}el('intervalLabel').hidden=el('repeat').value!=='custom';el('interval').disabled=!!editing&&el('editScope').value!=='future';const future=el('editScope').value==='future';el('repeat').disabled=!!editing&&el('editScope').value!=='future';el('repeat').querySelector('[value=weekly]').disabled=!!editing&&!future;el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||(!!editing&&!future)}
+el('privateTask').onchange=el('repeat').onchange=el('owner').onchange=el('editScope').onchange=fields;
+function openForm(t){editing=t;el('privateTask').checked=!!t?.privateTo;el('interval').value=t?.interval||1;el('repeat').querySelector('[value=months]').hidden=t?.repeat!=='months';el('editScope').value='single';el('scopeLabel').hidden=!t||t.repeat==='once';el('formError').textContent='';el('heading').textContent=t?(t.repeat!=='once'?'编辑循环事项':'编辑事项'):'新建事项';
  el('priority').value=t?.priority==='urgent'?'important':t?.priority||'normal';el('titleField').value=t?.title||'';el('date').value=t?.date||(calendarMode?selectedDay:'');el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
  el('individual').checked=!!t?.individual;for(const c of el('days').querySelectorAll('input'))c.checked=t?.days.includes(+c.value)||false;fields();el('dialog').showModal()}
 el('add').onclick=()=>openForm(null);el('cancel').onclick=()=>el('dialog').close();
-el('edit').onsubmit=async e=>{e.preventDefault();const v={interval:Number(el('interval').value),scope:el('editScope').value,priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
- try{await api(editing?'edit':'create',{...v,id:editing?.id,rev:editing?.rev});el('dialog').close();await refresh()}catch(e){el('formError').textContent=e.message}};
+el('edit').onsubmit=async e=>{e.preventDefault();const v={private:el('privateTask').checked,interval:Number(el('interval').value),scope:el('editScope').value,priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
+ try{await api(editing?'edit':'create',{...v,id:editing?.id,rev:editing?.rev});el('dialog').close();msg(editing?'已修改':'已添加');try{await refresh()}catch{msg('已保存，刷新列表时连接失败，请下拉刷新')}}catch(e){el('formError').textContent=e.message}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>msg(e.message));
 el('notify').onclick=async()=>{try{if(!('PushManager' in window)||!('Notification' in window))throw Error('请从 iPhone 主屏幕打开此清单');
  if(await Notification.requestPermission()!=='granted')throw Error('请在系统设置中允许通知');
@@ -131,3 +131,27 @@ el('deleteSingle').onclick=async()=>{try{
 }catch(e){el('deleteError').textContent=e.message}};
 el('deleteFuture').onclick=async()=>{try{await deleteTask(deleting,'future');el('deleteDialog').close()}catch(e){el('deleteError').textContent=e.message}};
 el('cancelDelete').onclick=()=>el('deleteDialog').close();
+
+let pullStart=null,pullDistance=0,pullBusy=false;
+document.addEventListener('touchstart',e=>{
+ if(pullBusy||window.scrollY>0||document.querySelector('dialog[open]')||el('app').hidden||e.touches.length!==1)return;
+ pullStart={x:e.touches[0].clientX,y:e.touches[0].clientY};pullDistance=0;
+},{passive:true});
+document.addEventListener('touchmove',e=>{
+ if(!pullStart||e.touches.length!==1)return;
+ const dx=e.touches[0].clientX-pullStart.x,dy=e.touches[0].clientY-pullStart.y;
+ if(Math.abs(dx)>Math.abs(dy)||dy<=0){pullStart=null;el('pullStatus').hidden=true;return}
+ if(window.scrollY>0)return;
+ pullDistance=Math.min(dy,110);el('pullStatus').hidden=false;
+ el('pullStatus').textContent=pullDistance>=70?'松开刷新':'下拉刷新';
+ if(e.cancelable)e.preventDefault();
+},{passive:false});
+async function finishPull(){
+ const ready=pullStart&&pullDistance>=70;pullStart=null;pullDistance=0;
+ if(!ready){el('pullStatus').hidden=true;return}
+ pullBusy=true;el('pullStatus').textContent='正在刷新…';
+ try{await refresh();msg('已刷新')}catch(e){msg('刷新失败：'+e.message)}
+ finally{pullBusy=false;el('pullStatus').hidden=true}
+}
+document.addEventListener('touchend',finishPull,{passive:true});
+document.addEventListener('touchcancel',()=>{pullStart=null;pullDistance=0;el('pullStatus').hidden=true},{passive:true});
