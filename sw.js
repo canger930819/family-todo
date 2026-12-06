@@ -1,0 +1,2 @@
+self.addEventListener('push',e=>{const v=e.data?.json()||{};e.waitUntil(self.registration.showNotification(v.title||'家庭清单',{body:v.body||'有新的待办提醒',tag:v.tag,icon:new URL('icon.png',self.registration.scope).href}))});
+self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil((async()=>{const windows=await clients.matchAll({type:'window',includeUncontrolled:true});if(windows.length)return windows[0].focus();return clients.openWindow(self.registration.scope)})())});
