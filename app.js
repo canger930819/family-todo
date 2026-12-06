@@ -26,7 +26,7 @@ function render(){
  for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
  for(const [group,items] of groups){const h=document.createElement('h2');h.textContent=group;list.append(h);
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
- note.textContent=[t.date||'日期待定',t.owner==='12'?'两人':t.owner===who?'我':'对方',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'每两个月':''].filter(Boolean).join(' · ');
+ note.textContent=[t.date||'日期待定',t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'每两个月':''].filter(Boolean).join(' · ');
  if(group==='待改期')note.className='due';info.append(name,note);card.append(info);
  if(!t.done){const edit=document.createElement('button');edit.textContent=group==='待改期'?'改期':'编辑';edit.onclick=()=>openForm(t);card.append(edit);
  const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=async()=>{finish.disabled=true;try{await api('done',{id:t.id,rev:t.rev});await refresh()}catch(e){msg(e.message);await refresh()}};card.append(finish)}list.append(card)}}
