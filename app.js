@@ -33,7 +33,7 @@ function render(){
  for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
  for(const [group,items] of groups){const h=document.createElement('h2');h.textContent=group;list.append(h);
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
- note.textContent=[dateLabel(t.date),t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'每两个月':''].filter(Boolean).join(' · ');
+ note.textContent=[dateLabel(t.date),t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'完成后每两个月':t.repeat==='weekly'?'每周 '+t.days.map(d=>'日一二三四五六'[d]).join('、'):''].filter(Boolean).join(' · ');
  if(group==='待改期')note.className='due';const badge=document.createElement('span');badge.className='badge '+(t.priority||'normal');badge.textContent=priorities[t.priority||'normal'];info.append(name,note,badge);card.append(info);
  if(!t.done){ const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=async()=>{finish.disabled=true;try{await api('done',{id:t.id,rev:t.rev});await refresh()}catch(e){msg(e.message);await refresh()}};card.append(finish)}list.append(swipeRow(card,t))}}
  if(!rows.length){const p=document.createElement('p');p.textContent='这里还没有事项';list.append(p)}
@@ -42,13 +42,13 @@ el('ownerFilter').onchange=e=>{mode=e.target.value;render()};
 el('statusFilter').onchange=e=>{statusMode=e.target.value;render()};
 el('signin').onsubmit=async e=>{e.preventDefault();try{await api('login',{code:el('code').value});el('code').value='';msg('');await refresh()}catch(e){msg(e.message)}};
 for(const [i,d] of [...'日一二三四五六'].entries()){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=i;l.append(c,d);el('days').append(l)}
-function fields(){el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||!!editing}
-el('repeat').onchange=el('owner').onchange=fields;
-function openForm(t){editing=t;el('formError').textContent='';el('heading').textContent=t?(t.series?'编辑本次训练':'编辑事项'):'新建事项';
+function fields(){const future=el('editScope').value==='future';el('repeat').disabled=!!editing&&el('editScope').value!=='future';el('repeat').querySelector('[value=weekly]').disabled=!!editing&&!future;el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||(!!editing&&!future)}
+el('repeat').onchange=el('owner').onchange=el('editScope').onchange=fields;
+function openForm(t){editing=t;el('editScope').value='single';el('scopeLabel').hidden=!t||t.repeat==='once';el('formError').textContent='';el('heading').textContent=t?(t.repeat!=='once'?'编辑循环事项':'编辑事项'):'新建事项';
  el('priority').value=t?.priority==='urgent'?'important':t?.priority||'normal';el('titleField').value=t?.title||'';el('date').value=t?.date||(calendarMode?selectedDay:'');el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
  el('individual').checked=!!t?.individual;for(const c of el('days').querySelectorAll('input'))c.checked=t?.days.includes(+c.value)||false;fields();el('dialog').showModal()}
 el('add').onclick=()=>openForm(null);el('cancel').onclick=()=>el('dialog').close();
-el('edit').onsubmit=async e=>{e.preventDefault();const v={priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
+el('edit').onsubmit=async e=>{e.preventDefault();const v={scope:el('editScope').value,priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
  try{await api(editing?'edit':'create',{...v,id:editing?.id,rev:editing?.rev});el('dialog').close();await refresh()}catch(e){el('formError').textContent=e.message}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>msg(e.message));
 el('notify').onclick=async()=>{try{if(!('PushManager' in window)||!('Notification' in window))throw Error('请从 iPhone 主屏幕打开此清单');
@@ -100,7 +100,10 @@ function swipeRow(card,task){
  const actions=document.createElement('div');actions.className='swipe-actions';
  if(!task.done){const edit=document.createElement('button');edit.textContent='编辑';edit.onclick=()=>{row.classList.remove('revealed');openForm(task)};actions.append(edit)}
  const remove=document.createElement('button');remove.className='delete-action';remove.textContent='删除';
- remove.onclick=async()=>{remove.disabled=true;try{await api('delete',{id:task.id,rev:task.rev});await refresh();msg('已删除事项')}catch(e){remove.disabled=false;msg(e.message)}};
+ remove.onclick=async()=>{
+  if(task.repeat!=='once'&&!task.done){deleting=task;el('deleteError').textContent='';el('deleteSingle').textContent=task.repeat==='months'?'跳过本次，两个月后再提醒':'仅删除本次';el('deleteFuture').textContent=task.repeat==='months'?'删除并停止循环':'删除本次及以后';el('deleteDialog').showModal();return}
+  try{await deleteTask(task,'single')}catch(e){msg(e.message)}
+ };
  actions.append(remove);row.append(actions,card);
  let start=null;
  card.style.touchAction='pan-y';
@@ -116,3 +119,13 @@ function swipeRow(card,task){
  const more=document.createElement('button');more.className='swipe-toggle';more.textContent='•••';more.setAttribute('aria-label','编辑或删除 '+task.title);more.onclick=()=>row.classList.toggle('revealed');card.append(more);
  return row;
 }
+
+let deleting=null;
+async function deleteTask(task,scope){await api('delete',{id:task.id,rev:task.rev,scope});await refresh();msg('已删除事项')}
+el('deleteSingle').onclick=async()=>{try{
+ if(deleting.repeat==='months'){await api('delete',{id:deleting.id,rev:deleting.rev,scope:'single'});msg('本次已跳过，下次从今天起计算');await refresh()}
+ else await deleteTask(deleting,'single');
+ el('deleteDialog').close();
+}catch(e){el('deleteError').textContent=e.message}};
+el('deleteFuture').onclick=async()=>{try{await deleteTask(deleting,'future');el('deleteDialog').close()}catch(e){el('deleteError').textContent=e.message}};
+el('cancelDelete').onclick=()=>el('deleteDialog').close();
