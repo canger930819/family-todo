@@ -2,7 +2,7 @@ const el=id=>document.getElementById(id);
 let tasks=[],who='',key='',mode='all',editing=null;
 let statusMode='all',requestNumber=0;
 let calendarMode=false,selectedDay='',month=new Date(Date.now()+8*3600000).toISOString().slice(0,7);
-const priorities={normal:'普通',important:'重要',urgent:'紧急'};
+const priorities={normal:'普通',important:'重要',urgent:'重要'};
 const dateLabel=d=>d?d+' 星期'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()]:'日期待定';
 const msg=s=>el('feedback').textContent=s;
 async function api(path,data){
@@ -35,8 +35,7 @@ function render(){
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
  note.textContent=[dateLabel(t.date),t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'每两个月':''].filter(Boolean).join(' · ');
  if(group==='待改期')note.className='due';const badge=document.createElement('span');badge.className='badge '+(t.priority||'normal');badge.textContent=priorities[t.priority||'normal'];info.append(name,note,badge);card.append(info);
- if(!t.done){const edit=document.createElement('button');edit.textContent=group==='待改期'?'改期':'编辑';edit.onclick=()=>openForm(t);card.append(edit);
- const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=async()=>{finish.disabled=true;try{await api('done',{id:t.id,rev:t.rev});await refresh()}catch(e){msg(e.message);await refresh()}};card.append(finish)}list.append(card)}}
+ if(!t.done){ const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=async()=>{finish.disabled=true;try{await api('done',{id:t.id,rev:t.rev});await refresh()}catch(e){msg(e.message);await refresh()}};card.append(finish)}list.append(swipeRow(card,t))}}
  if(!rows.length){const p=document.createElement('p');p.textContent='这里还没有事项';list.append(p)}
 }
 el('ownerFilter').onchange=e=>{mode=e.target.value;render()};
@@ -46,7 +45,7 @@ for(const [i,d] of [...'日一二三四五六'].entries()){const l=document.crea
 function fields(){el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||!!editing}
 el('repeat').onchange=el('owner').onchange=fields;
 function openForm(t){editing=t;el('formError').textContent='';el('heading').textContent=t?(t.series?'编辑本次训练':'编辑事项'):'新建事项';
- el('priority').value=t?.priority||'normal';el('titleField').value=t?.title||'';el('date').value=t?.date||(calendarMode?selectedDay:'');el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
+ el('priority').value=t?.priority==='urgent'?'important':t?.priority||'normal';el('titleField').value=t?.title||'';el('date').value=t?.date||(calendarMode?selectedDay:'');el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
  el('individual').checked=!!t?.individual;for(const c of el('days').querySelectorAll('input'))c.checked=t?.days.includes(+c.value)||false;fields();el('dialog').showModal()}
 el('add').onclick=()=>openForm(null);el('cancel').onclick=()=>el('dialog').close();
 el('edit').onsubmit=async e=>{e.preventDefault();const v={priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
@@ -56,7 +55,7 @@ el('notify').onclick=async()=>{try{if(!('PushManager' in window)||!('Notificatio
  if(await Notification.requestPermission()!=='granted')throw Error('请在系统设置中允许通知');
  const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))});await api('subscribe',{subscription:sub.toJSON()});msg('已开启通知')}catch(e){msg(e.message)}};
 el('test').onclick=async()=>{try{await api('test',{});msg('测试通知已提交给 Apple')}catch(e){msg(e.message)}};
-refresh().catch(e=>{if(el('login').hidden)msg(e.message)});setInterval(()=>{if(!document.hidden&&el('login').hidden)refresh().catch(e=>msg(e.message))},15000);
+refresh().catch(e=>{if(el('login').hidden)msg(e.message)});setInterval(()=>{if(!document.hidden&&el('login').hidden&&!document.querySelector('.swipe-row.revealed')&&!el('dialog').open)refresh().catch(e=>msg(e.message))},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&who)refresh().catch(e=>msg(e.message))});
 
 function renderCalendar(rows){
@@ -95,3 +94,25 @@ el('clearDay').onclick=()=>{selectedDay='';render()};
 el('rename').onclick=()=>{el('newTitle').value=el('appTitle').textContent;el('titleError').textContent='';el('titleDialog').showModal()};
 el('cancelTitle').onclick=()=>el('titleDialog').close();
 el('titleForm').onsubmit=async e=>{e.preventDefault();try{await api('settings',{title:el('newTitle').value});el('titleDialog').close();await refresh()}catch(e){el('titleError').textContent=e.message}};
+
+function swipeRow(card,task){
+ const row=document.createElement('div');row.className='swipe-row';
+ const actions=document.createElement('div');actions.className='swipe-actions';
+ if(!task.done){const edit=document.createElement('button');edit.textContent='编辑';edit.onclick=()=>{row.classList.remove('revealed');openForm(task)};actions.append(edit)}
+ const remove=document.createElement('button');remove.className='delete-action';remove.textContent='删除';
+ remove.onclick=async()=>{remove.disabled=true;try{await api('delete',{id:task.id,rev:task.rev});await refresh();msg('已删除事项')}catch(e){remove.disabled=false;msg(e.message)}};
+ actions.append(remove);row.append(actions,card);
+ let start=null;
+ card.style.touchAction='pan-y';
+ card.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;start={x:e.clientX,y:e.clientY}});
+ card.addEventListener('pointerup',e=>{
+  if(!start)return;const dx=e.clientX-start.x,dy=e.clientY-start.y;start=null;
+  if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.3){
+   for(const other of document.querySelectorAll('.swipe-row.revealed'))if(other!==row)other.classList.remove('revealed');
+   row.classList.toggle('revealed',dx<0);
+  }
+ });
+ card.addEventListener('pointercancel',()=>{start=null});
+ const more=document.createElement('button');more.className='swipe-toggle';more.textContent='•••';more.setAttribute('aria-label','编辑或删除 '+task.title);more.onclick=()=>row.classList.toggle('revealed');card.append(more);
+ return row;
+}
