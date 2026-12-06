@@ -19,7 +19,7 @@ async function api(path,data){
  if(!res.ok)throw Error(v.error||'网络请求失败');return v;
 }
 async function refresh(){
- const request=++requestNumber;const v=await api('list?month='+month);if(request!==requestNumber)return;tasks=v.tasks;who=v.who;key=v.publicKey;el('appTitle').textContent=v.title;document.title=v.title;el('rename').hidden=false;el('login').hidden=true;el('app').hidden=false;el('add').hidden=false;render();
+ const request=++requestNumber;let v=await api('list?month='+month);const horizonMonth=new Date(Date.parse(today()+'T00:00:00Z')+14*86400000).toISOString().slice(0,7);if(!calendarMode&&horizonMonth!==month)v=await api('list?month='+horizonMonth);if(request!==requestNumber)return;tasks=v.tasks;who=v.who;key=v.publicKey;el('appTitle').textContent=v.title;document.title=v.title;el('rename').hidden=false;el('login').hidden=true;el('app').hidden=false;el('add').hidden=false;render();
 }
 const today=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 function render(){
