@@ -31,20 +31,21 @@ function render(){
  const list=el('list');list.replaceChildren();
  el('ownerFilter').value=mode;el('statusFilter').value=statusMode;
  const ownerMatch=t=>mode==='mine'?t.owner.includes(who):mode==='other'?t.owner===(who==='1'?'2':'1'):mode==='together'?t.owner==='12':true;
- const filtered=tasks.filter(t=>(statusMode==='all'||(statusMode==='done'?!!t.done:!t.done))&&ownerMatch(t));
+ const filtered=tasks.filter(t=>calendarMode||(statusMode==='all'||(statusMode==='done'?!!t.done:!t.done))&&ownerMatch(t));
  renderCalendar(filtered);
+ if(calendarMode&&!selectedDay)return;
  const horizon=new Date(Date.parse(today()+'T00:00:00Z')+14*86400000).toISOString().slice(0,10);
  const rows=filtered.filter(t=>calendarMode?(t.date?.startsWith(month)&&(!selectedDay||t.date===selectedDay)):(t.done||!t.date||t.date<=horizon)).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||((a.hour??24)-(b.hour??24)));
  const groups=new Map();
  for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来（近14天内）';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
  for(const group of ['今天','接下来（近14天内）','待安排','待改期','已完成']){const items=groups.get(group);if(!items)continue;let container=list;
- if(group==='已完成'&&!calendarMode){const fold=document.createElement('details');fold.className='completed-group';fold.open=completedExpanded||statusMode==='done';const summary=document.createElement('summary');summary.textContent='已完成（'+items.length+'）';fold.append(summary);fold.ontoggle=()=>{completedExpanded=fold.open};list.append(fold);container=fold}else{const h=document.createElement('h2');h.textContent=group;list.append(h)}
+ if(group==='已完成'&&!calendarMode){const fold=document.createElement('details');fold.className='completed-group';fold.open=completedExpanded||statusMode==='done';const summary=document.createElement('summary');summary.textContent='已完成（'+items.length+'）';fold.append(summary);fold.ontoggle=()=>{completedExpanded=fold.open};list.append(fold);container=fold}else{const h=document.createElement('h2');h.textContent=calendarMode?(group==='已完成'?'已完成':'待完成'):group;list.append(h)}
 
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
  note.textContent=[t.privateTo?'仅我可见':'',dateLabel(t.date),t.hour==null?'':String(t.hour).padStart(2,'0')+':00',t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'完成后每两个月':t.repeat==='weekly'?'每周 '+t.days.map(d=>'日一二三四五六'[d]).join('、'):t.repeat==='monthly'?'每月':t.repeat==='yearly'?'每年':t.repeat==='custom'?'每 '+t.interval+' 天':''].filter(Boolean).join(' · ');
  if(group==='待改期')note.className='due';const badge=document.createElement('span');badge.className='badge '+(t.priority||'normal');badge.textContent=priorities[t.priority||'normal'];info.append(name,note,badge);info.className='task-info';info.tabIndex=0;info.setAttribute('role','button');info.setAttribute('aria-label','查看 '+t.title+' 的详情与日志');info.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDetails(t)}};const hint=document.createElement('span');hint.className='view-hint';hint.textContent='查看 ›';info.append(hint);card.append(info);
  if(!t.done){ const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=()=>completeTask(t,card,finish);card.append(finish)}container.append(swipeRow(card,t))}}
- if(!rows.length){const p=document.createElement('p');p.textContent='这里还没有事项';list.append(p)}
+ if(!rows.length){const p=document.createElement('p');p.textContent=calendarMode?'这一天还没有安排，留点空白也很好。':'这里还没有事项';list.append(p)}
 }
 el('ownerFilter').onchange=e=>{mode=e.target.value;render()};
 el('statusFilter').onchange=e=>{statusMode=e.target.value;render()};
@@ -83,18 +84,18 @@ el('notify').onclick=async()=>{el('notify').disabled=true;try{await connectNotif
 el('test').onclick=async()=>{el('test').disabled=true;try{let sub=await connectNotifications();try{await api('test',{endpoint:sub.endpoint})}catch(e){if(!e.message.includes('订阅已失效'))throw e;await sub.unsubscribe();sub=await connectNotifications();await api('test',{endpoint:sub.endpoint})}msg('Apple 已接收测试通知，请查看通知中心')}catch(e){msg(e.message)}finally{el('test').disabled=false}};
 const splashStarted=Date.now();
 refresh().catch(e=>{if(el('login').hidden)msg(e.message)}).finally(()=>setTimeout(()=>{el('splash').hidden=true},Math.max(0,900-(Date.now()-splashStarted))));
-setTimeout(()=>{el('splash').hidden=true},6000);setInterval(()=>{if(!document.hidden&&el('login').hidden&&!document.querySelector('.swipe-row.revealed')&&!el('dialog').open&&!el('taskDialog').open)refresh().catch(e=>msg(e.message))},15000);
+setTimeout(()=>{el('splash').hidden=true},6000);setInterval(()=>{if(!document.hidden&&el('login').hidden&&!document.querySelector('.swipe-row.revealed')&&!el('dialog').open&&!el('taskDialog').open&&!el('dayDialog').open)refresh().catch(e=>msg(e.message))},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&who)refresh().catch(e=>msg(e.message))});
 
 function renderCalendar(rows){
- el('listHome').append(el('list'));
+ el('listHome').append(el('list'));el('listHome').hidden=calendarMode;el('filters').hidden=calendarMode;el('notificationSettings').hidden=calendarMode;
+ if(calendarMode&&selectedDay){el('dayListSlot').append(el('list'));el('dayTitle').textContent=dateLabel(selectedDay);const items=rows.filter(t=>t.date===selectedDay);el('daySummary').textContent=items.filter(t=>!t.done).length+' 项待完成 · '+items.filter(t=>t.done).length+' 项已完成'}
  el('calendar').hidden=!calendarMode;
  el('listView').setAttribute('aria-pressed',!calendarMode);
  el('calendarView').setAttribute('aria-pressed',calendarMode);
  if(!calendarMode)return;
  el('monthLabel').textContent=month.replace('-',' 年 ')+' 月';
- el('dayLabel').textContent=selectedDay?dateLabel(selectedDay):'点日期查看当天事项';
- el('clearDay').hidden=!selectedDay;
+ el('dayLabel').textContent='点击日期，查看当天事项';
  const grid=el('calendarGrid');grid.replaceChildren();
  for(const day of '一二三四五六日'){const text=document.createElement('span');text.textContent=day;grid.append(text)}
  const first=new Date(month+'-01T00:00:00Z');
@@ -103,18 +104,12 @@ function renderCalendar(rows){
  for(let i=1;i<=last.getUTCDate();i++){
   const date=month+'-'+String(i).padStart(2,'0'),button=document.createElement('button');
   button.textContent=String(i);button.className=date===today()?'current':'';
-  button.setAttribute('aria-pressed',selectedDay===date);button.setAttribute('aria-expanded',selectedDay===date);if(selectedDay===date)button.setAttribute('aria-controls','selectedAgenda');
+  button.setAttribute('aria-pressed',selectedDay===date);button.setAttribute('aria-expanded',selectedDay===date);if(selectedDay===date)button.setAttribute('aria-controls','dayDialog');
   const items=rows.filter(t=>t.date===date);
   button.setAttribute('aria-label',dateLabel(date)+'，'+items.length+'项');
   for(const t of items.slice(0,2)){const line=document.createElement('span');line.className='event '+(t.priority||'normal');line.textContent=(t.done?'✓ ':'')+(t.hour==null?'':t.hour+'时 ')+t.title;line.title=t.title;button.append(line)}
   if(items.length>2){const more=document.createElement('small');more.className='day-more';more.textContent='还有 '+(items.length-2)+' 项';button.append(more)}
-  button.onclick=()=>{selectedDay=selectedDay===date?'':date;render();el('selectedAgenda')?.scrollIntoView?.({behavior:'smooth',block:'nearest'})};grid.append(button);
-  const offset=(first.getUTCDay()+6)%7;
-  if(selectedDay&&Math.floor((Number(selectedDay.slice(-2))-1+offset)/7)===Math.floor((i-1+offset)/7)&&((i+offset)%7===0||i===last.getUTCDate())){
-   const panel=document.createElement('section');panel.id='selectedAgenda';panel.className='day-expansion';panel.setAttribute('aria-label',dateLabel(selectedDay)+'的事项');
-   const header=document.createElement('div');header.className='agenda-heading';const title=document.createElement('strong');title.textContent=dateLabel(selectedDay);const close=document.createElement('button');close.textContent='收起';close.onclick=()=>{selectedDay='';render()};header.append(title,close);panel.append(header);
-   const count=document.createElement('small');count.textContent='共 '+rows.filter(t=>t.date===selectedDay).length+' 项 · 按时间排列';panel.append(count,el('list'));grid.append(panel);
-  }
+  button.onclick=()=>openDay(date);grid.append(button);
  }
 }
 async function changeMonth(offset){
@@ -122,11 +117,14 @@ async function changeMonth(offset){
  const next=date.toISOString().slice(0,7),previous=month;month=next;selectedDay='';
  try{await refresh();msg('')}catch(e){month=previous;msg(e.message)}
 }
-el('calendarView').onclick=()=>{calendarMode=true;selectedDay='';render()};
-el('listView').onclick=()=>{calendarMode=false;selectedDay='';render()};
+el('calendarView').onclick=()=>{calendarMode=true;selectedDay='';render();window.scrollTo?.({top:0,behavior:'auto'});refresh().catch(e=>msg(e.message))};
+el('listView').onclick=()=>{if(el('dayDialog').open)el('dayDialog').close();calendarMode=false;selectedDay='';render()};
 el('prevMonth').onclick=()=>changeMonth(-1);el('nextMonth').onclick=()=>changeMonth(1);
 el('thisMonth').onclick=()=>{month=today().slice(0,7);selectedDay='';refresh().catch(e=>msg(e.message))};
-el('clearDay').onclick=()=>{selectedDay='';render()};
+function openDay(date){selectedDay=date;render();el('dayDialog').showModal()}
+function closeDay(){el('dayDialog').close();selectedDay='';render()}
+el('closeDay').onclick=closeDay;el('dayDialog').addEventListener('cancel',e=>{e.preventDefault();closeDay()});
+el('addDayTask').onclick=()=>openForm(null);
 el('rename').onclick=()=>{el('newTitle').value=el('appTitle').textContent;el('titleError').textContent='';el('titleDialog').showModal()};
 el('cancelTitle').onclick=()=>el('titleDialog').close();
 el('titleForm').onsubmit=async e=>{e.preventDefault();try{await api('settings',{title:el('newTitle').value});el('titleDialog').close();await refresh()}catch(e){msg(e.message)}};
@@ -143,6 +141,7 @@ function swipeRow(card,task){
  actions.append(remove);row.append(actions,card);
  let start=null,suppressClickUntil=0;
  card.onclick=e=>{if(e.target.closest('button')||Date.now()<suppressClickUntil)return;openDetails(task)};
+ if(calendarMode){row.classList.add('day-task');const view=document.createElement('button');view.textContent='查看';view.onclick=()=>openDetails(task);actions.prepend(view);return row}
  card.style.touchAction='pan-y';
  card.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;start={x:e.clientX,y:e.clientY}});
  card.addEventListener('pointerup',e=>{
