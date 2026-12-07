@@ -1,5 +1,6 @@
 const el=id=>document.getElementById(id);
 let tasks=[],who='',key='',mode='all',editing=null;
+let completedExpanded=false;
 let statusMode='all',requestNumber=0,saving=false;
 let calendarMode=false,selectedDay='',month=new Date(Date.now()+8*3600000).toISOString().slice(0,7);
 const priorities={normal:'普通',important:'重要',urgent:'重要'};
@@ -36,11 +37,13 @@ function render(){
  const rows=filtered.filter(t=>calendarMode?(t.date?.startsWith(month)&&(!selectedDay||t.date===selectedDay)):(t.done||!t.date||t.date<=horizon)).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||((a.hour??24)-(b.hour??24)));
  const groups=new Map();
  for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来（近14天内）';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
- for(const [group,items] of groups){const h=document.createElement('h2');h.textContent=group;list.append(h);
+ for(const group of ['今天','接下来（近14天内）','待安排','待改期','已完成']){const items=groups.get(group);if(!items)continue;let container=list;
+ if(group==='已完成'&&!calendarMode){const fold=document.createElement('details');fold.className='completed-group';fold.open=completedExpanded||statusMode==='done';const summary=document.createElement('summary');summary.textContent='已完成（'+items.length+'）';fold.append(summary);fold.ontoggle=()=>{completedExpanded=fold.open};list.append(fold);container=fold}else{const h=document.createElement('h2');h.textContent=group;list.append(h)}
+
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
  note.textContent=[t.privateTo?'仅我可见':'',dateLabel(t.date),t.hour==null?'':String(t.hour).padStart(2,'0')+':00',t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'完成后每两个月':t.repeat==='weekly'?'每周 '+t.days.map(d=>'日一二三四五六'[d]).join('、'):t.repeat==='monthly'?'每月':t.repeat==='yearly'?'每年':t.repeat==='custom'?'每 '+t.interval+' 天':''].filter(Boolean).join(' · ');
- if(group==='待改期')note.className='due';const badge=document.createElement('span');badge.className='badge '+(t.priority||'normal');badge.textContent=priorities[t.priority||'normal'];info.append(name,note,badge);card.append(info);
- if(!t.done){ const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=()=>completeTask(t,card,finish);card.append(finish)}list.append(swipeRow(card,t))}}
+ if(group==='待改期')note.className='due';const badge=document.createElement('span');badge.className='badge '+(t.priority||'normal');badge.textContent=priorities[t.priority||'normal'];info.append(name,note,badge);info.className='task-info';info.tabIndex=0;info.setAttribute('role','button');info.setAttribute('aria-label','查看 '+t.title+' 的详情与日志');info.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDetails(t)}};const hint=document.createElement('span');hint.className='view-hint';hint.textContent='查看 ›';info.append(hint);card.append(info);
+ if(!t.done){ const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=()=>completeTask(t,card,finish);card.append(finish)}container.append(swipeRow(card,t))}}
  if(!rows.length){const p=document.createElement('p');p.textContent='这里还没有事项';list.append(p)}
 }
 el('ownerFilter').onchange=e=>{mode=e.target.value;render()};
@@ -80,7 +83,7 @@ el('notify').onclick=async()=>{el('notify').disabled=true;try{await connectNotif
 el('test').onclick=async()=>{el('test').disabled=true;try{let sub=await connectNotifications();try{await api('test',{endpoint:sub.endpoint})}catch(e){if(!e.message.includes('订阅已失效'))throw e;await sub.unsubscribe();sub=await connectNotifications();await api('test',{endpoint:sub.endpoint})}msg('Apple 已接收测试通知，请查看通知中心')}catch(e){msg(e.message)}finally{el('test').disabled=false}};
 const splashStarted=Date.now();
 refresh().catch(e=>{if(el('login').hidden)msg(e.message)}).finally(()=>setTimeout(()=>{el('splash').hidden=true},Math.max(0,900-(Date.now()-splashStarted))));
-setTimeout(()=>{el('splash').hidden=true},6000);setInterval(()=>{if(!document.hidden&&el('login').hidden&&!document.querySelector('.swipe-row.revealed')&&!el('dialog').open)refresh().catch(e=>msg(e.message))},15000);
+setTimeout(()=>{el('splash').hidden=true},6000);setInterval(()=>{if(!document.hidden&&el('login').hidden&&!document.querySelector('.swipe-row.revealed')&&!el('dialog').open&&!el('taskDialog').open)refresh().catch(e=>msg(e.message))},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&who)refresh().catch(e=>msg(e.message))});
 
 function renderCalendar(rows){
@@ -138,11 +141,13 @@ function swipeRow(card,task){
   try{await deleteTask(task,'single')}catch(e){msg(e.message)}
  };
  actions.append(remove);row.append(actions,card);
- let start=null;
+ let start=null,suppressClickUntil=0;
+ card.onclick=e=>{if(e.target.closest('button')||Date.now()<suppressClickUntil)return;openDetails(task)};
  card.style.touchAction='pan-y';
  card.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;start={x:e.clientX,y:e.clientY}});
  card.addEventListener('pointerup',e=>{
   if(!start)return;const dx=e.clientX-start.x,dy=e.clientY-start.y;start=null;
+  if(Math.abs(dx)>8||Math.abs(dy)>8)suppressClickUntil=Date.now()+500;
   if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.3){
    for(const other of document.querySelectorAll('.swipe-row.revealed'))if(other!==row)other.classList.remove('revealed');
    row.classList.toggle('revealed',dx<0);
@@ -208,3 +213,48 @@ async function completeTask(task,card,button){
  try{await refresh()}catch{msg('已完成，列表暂未刷新，请下拉刷新')}
 }
 
+
+let detailTask=null,detailRequest=0,noteSaving=false,noteClientId=null;
+const memberName=id=>id==='1'?'小张':id==='2'?'小彭':id==='12'?'小张和小彭':'系统';
+const historyTime=time=>new Date(time+8*3600000).toISOString().slice(0,19).replace('T',' ');
+function fieldValue(field,value){
+ if(field==='owner')return memberName(value);
+ if(field==='priority')return priorities[value]||'普通';
+ if(field==='hour')return value==null?'未指定':String(value).padStart(2,'0')+':00';
+ if(field==='privateTo')return value?'仅'+memberName(value)+'可见':'两人可见';
+ if(field==='individual')return value?'各自打卡':'任一人完成即可';
+ if(field==='days')return value?.length?value.map(d=>'星期'+'日一二三四五六'[d]).join('、'):'未指定';
+ if(field==='repeat')return {once:'不重复',weekly:'每周',monthly:'每月',yearly:'每年',custom:'自定义天数',months:'完成后每两个月'}[value]||'未指定';
+ return value==null||value===''?'未指定':String(value);
+}
+function renderDetailFacts(t){
+ el('detailTitle').textContent=t.title;const box=el('detailFacts');box.replaceChildren();
+ const pairs=[['待干人',memberName(t.owner)],['日期',dateLabel(t.date)],['时间',fieldValue('hour',t.hour)],['重要程度',priorities[t.priority||'normal']],['重复',fieldValue('repeat',t.repeat)+(t.repeat==='weekly'?' · '+fieldValue('days',t.days):t.repeat==='custom'?' · 每 '+t.interval+' 天':'')],['可见范围',fieldValue('privateTo',t.privateTo)],['状态',t.done?'已完成':t.individual?'已打卡：'+((t.checked||'').split('').map(memberName).join('、')||'暂无'):'待完成']];
+ for(const [label,value] of pairs){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;box.append(dt,dd)}
+}
+function renderTaskHistory(data){
+ detailTask=data.task;renderDetailFacts(data.task);el('historyLegacy').hidden=!data.historyIncomplete;el('detailLoading').hidden=true;el('detailRetry').hidden=true;
+ const list=el('taskHistory');list.replaceChildren();const labels={created:'创建了事项',createdSeries:'建立了循环事项',generated:'按循环规则生成事项',edited:'修改了事项',ruleChanged:'调整了后续循环',rescheduled:'调整了日期',postponed:'自动延期',completed:'完成了事项',checkedIn:'完成了自己的打卡',note:'添加了备注',deleted:'删除了事项',replaced:'替换了后续循环'};
+ const fields={title:'事项名称',owner:'待干人',date:'日期',hour:'时间',priority:'重要程度',repeat:'重复方式',interval:'间隔天数',days:'星期',individual:'完成方式',privateTo:'可见范围'};
+ for(const event of [...data.history].reverse()){
+  const item=document.createElement('li'),head=document.createElement('strong'),time=document.createElement('time');head.textContent=memberName(event.actor)+' '+(labels[event.action]||'更新了事项');time.textContent=historyTime(event.at)+'（北京时间）';item.append(head,time);
+  for(const change of event.changes||[]){const line=document.createElement('p');line.textContent=(fields[change.field]||change.field)+'：'+fieldValue(change.field,change.from)+' → '+fieldValue(change.field,change.to);item.append(line)}
+  if(event.note){const note=document.createElement('p');note.className='history-note';note.textContent=event.note;item.append(note)}list.append(item);
+ }
+ if(!data.history.length){const empty=document.createElement('li');empty.textContent='还没有可查看的操作记录';list.append(empty)}
+ el('noteText').disabled=false;el('saveNote').disabled=false;
+}
+async function loadDetail(){
+ const id=detailTask.id,request=++detailRequest;el('detailLoading').hidden=false;el('detailLoading').textContent='正在加载记录…';el('detailRetry').hidden=true;el('saveNote').disabled=true;el('noteText').disabled=true;
+ try{const data=await api('detail?id='+encodeURIComponent(id));if(request===detailRequest&&el('taskDialog').open)renderTaskHistory(data)}catch(e){if(request!==detailRequest)return;el('detailLoading').textContent='记录加载失败，请重试';el('detailRetry').hidden=false;msg(e.message)}
+}
+function openDetails(task){if(noteSaving)return;detailTask=task;noteClientId=null;el('noteText').value='';el('taskHistory').replaceChildren();el('historyLegacy').hidden=true;renderDetailFacts(task);el('taskDialog').showModal();loadDetail()}
+el('closeDetail').onclick=()=>{if(noteSaving)return;++detailRequest;el('taskDialog').close()};
+el('taskDialog').addEventListener('cancel',e=>{if(noteSaving)e.preventDefault();else ++detailRequest});
+el('detailRetry').onclick=loadDetail;
+el('noteText').oninput=()=>{noteClientId=null};
+el('noteForm').onsubmit=async e=>{
+ e.preventDefault();if(noteSaving||!detailTask)return;const note=el('noteText').value.trim();if(!note){msg('请先填写备注');return}
+ noteSaving=true;noteClientId=noteClientId||crypto.randomUUID();el('saveNote').disabled=true;el('noteText').disabled=true;el('closeDetail').disabled=true;el('saveNote').textContent='正在保存…';
+ try{const data=await api('note',{id:detailTask.id,note,clientId:noteClientId});renderTaskHistory(data);el('noteText').value='';noteClientId=null;msg('备注已添加')}catch(e){msg(e.message)}finally{noteSaving=false;el('saveNote').disabled=false;el('noteText').disabled=false;el('closeDetail').disabled=false;el('saveNote').textContent='添加备注'}
+};
