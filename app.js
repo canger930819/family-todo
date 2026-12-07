@@ -1,6 +1,6 @@
 const el=id=>document.getElementById(id);
 let tasks=[],who='',key='',mode='all',editing=null;
-let statusMode='all',requestNumber=0;
+let statusMode='all',requestNumber=0,saving=false;
 let calendarMode=false,selectedDay='',month=new Date(Date.now()+8*3600000).toISOString().slice(0,7);
 const priorities={normal:'普通',important:'重要',urgent:'重要'};
 const dateLabel=d=>d?d+' 星期'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()]:'日期待定';
@@ -19,8 +19,11 @@ async function api(path,data){
  if(res.status===401){el('app').hidden=true;el('add').hidden=true;el('login').hidden=false}
  if(!res.ok)throw Error(v.error||'网络请求失败');return v;
 }
+function viewMonth(){return calendarMode?month:new Date(Date.parse(today()+'T00:00:00Z')+14*86400000).toISOString().slice(0,7)}
+function applySnapshot(v){tasks=v.tasks;who=v.who;key=v.publicKey;el('appTitle').textContent=v.title;document.title=v.title;el('rename').hidden=false;el('login').hidden=true;el('app').hidden=false;el('add').hidden=false;render()}
 async function refresh(){
- const request=++requestNumber;let v=await api('list?month='+month);const horizonMonth=new Date(Date.parse(today()+'T00:00:00Z')+14*86400000).toISOString().slice(0,7);if(!calendarMode&&horizonMonth!==month)v=await api('list?month='+horizonMonth);if(request!==requestNumber)return;tasks=v.tasks;who=v.who;key=v.publicKey;el('appTitle').textContent=v.title;document.title=v.title;el('rename').hidden=false;el('login').hidden=true;el('app').hidden=false;el('add').hidden=false;render();
+ if(saving)return;
+ const request=++requestNumber,v=await api('list?month='+viewMonth());if(request!==requestNumber||saving)return;applySnapshot(v);
 }
 const today=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 function render(){
@@ -50,8 +53,17 @@ function openForm(t){editing=t;el('hour').value=t?.hour==null?'':String(t.hour);
  el('priority').value=t?.priority==='urgent'?'important':t?.priority||'normal';el('titleField').value=t?.title||'';el('date').value=t?.date||(calendarMode?selectedDay:'');el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
  el('individual').checked=!!t?.individual;for(const c of el('days').querySelectorAll('input'))c.checked=t?.days.includes(+c.value)||false;fields();el('dialog').showModal()}
 el('add').onclick=()=>openForm(null);el('cancel').onclick=()=>el('dialog').close();
-el('edit').onsubmit=async e=>{e.preventDefault();const v={hour:el('hour').value===''?null:Number(el('hour').value),private:el('privateTask').checked,interval:Number(el('interval').value),scope:el('editScope').value,priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
- try{await api(editing?'edit':'create',{...v,id:editing?.id,rev:editing?.rev});el('dialog').close();msg(editing?(editing.series&&v.date!==editing.date?'已改期，后续周期已同步更新':'已修改'):'已添加');try{await refresh()}catch{msg('已保存，刷新列表时连接失败，请下拉刷新')}}catch(e){msg(e.message)}};
+el('edit').onsubmit=async e=>{e.preventDefault();if(saving)return;const current=editing;const v={hour:el('hour').value===''?null:Number(el('hour').value),private:el('privateTask').checked,interval:Number(el('interval').value),scope:el('editScope').value,priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
+ saving=true;++requestNumber;
+ const controls=[...el('edit').querySelectorAll('input,select,button')].map(node=>[node,node.disabled]);for(const [node] of controls)node.disabled=true;el('saveTask').textContent='正在保存…';
+ try{
+  const result=await api(current?'edit':'create',{...v,id:current?.id,rev:current?.rev,viewMonth:viewMonth()});
+  ++requestNumber;saving=false;
+  if(result.snapshot)applySnapshot(result.snapshot);
+  el('dialog').close();msg(current?(current.series&&v.date!==current.date?'已改期，后续周期已同步更新':'已修改'):'已添加');
+  if(!result.snapshot)try{await refresh()}catch{msg('已保存，刷新列表时连接失败，请下拉刷新')}
+ }catch(e){msg(e.message)}finally{saving=false;for(const [node,disabled] of controls)node.disabled=disabled;el('saveTask').textContent='保存'}
+};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>msg(e.message));
 function pushKey(){return Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))}
 async function connectNotifications(){
