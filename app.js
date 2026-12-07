@@ -5,7 +5,7 @@ let calendarMode=false,selectedDay='',month=new Date(Date.now()+8*3600000).toISO
 const priorities={normal:'普通',important:'重要',urgent:'重要'};
 const dateLabel=d=>d?d+' 星期'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()]:'日期待定';
 let feedbackTimer;
-function msg(s){clearTimeout(feedbackTimer);const box=el('feedback');box.textContent=s;if(s){if(box.showPopover&&!box.matches(':popover-open'))box.showPopover();feedbackTimer=setTimeout(()=>{box.textContent='';if(box.hidePopover)box.hidePopover()},3000)}else if(box.hidePopover)box.hidePopover()}
+function msg(s){clearTimeout(feedbackTimer);const box=el('feedback');box.classList.remove('success-feedback');box.textContent=s;if(s){if(box.showPopover&&!box.matches(':popover-open'))box.showPopover();feedbackTimer=setTimeout(()=>{box.textContent='';if(box.hidePopover)box.hidePopover()},3000)}else if(box.hidePopover)box.hidePopover()}
 async function api(path,data){
  const storageKey='family-todo:session:'+location.pathname.split('/')[1];
  const headers={};
@@ -37,21 +37,21 @@ function render(){
  for(const t of items){const card=document.createElement('article'),info=document.createElement('div'),name=document.createElement('strong'),note=document.createElement('small');name.textContent=t.title;
  note.textContent=[t.privateTo?'仅我可见':'',dateLabel(t.date),t.hour==null?'':String(t.hour).padStart(2,'0')+':00',t.owner==='12'?'小张和小彭':t.owner==='1'?'小张':'小彭',t.individual?'打卡 '+(t.checked||'').length+'/2':'',t.repeat==='months'?'完成后每两个月':t.repeat==='weekly'?'每周 '+t.days.map(d=>'日一二三四五六'[d]).join('、'):t.repeat==='monthly'?'每月':t.repeat==='yearly'?'每年':t.repeat==='custom'?'每 '+t.interval+' 天':''].filter(Boolean).join(' · ');
  if(group==='待改期')note.className='due';const badge=document.createElement('span');badge.className='badge '+(t.priority||'normal');badge.textContent=priorities[t.priority||'normal'];info.append(name,note,badge);card.append(info);
- if(!t.done){ const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=async()=>{finish.disabled=true;try{await api('done',{id:t.id,rev:t.rev});await refresh()}catch(e){msg(e.message);await refresh()}};card.append(finish)}list.append(swipeRow(card,t))}}
+ if(!t.done){ const finish=document.createElement('button');finish.textContent=t.individual?'打卡':'完成';finish.disabled=t.individual&&t.checked?.includes(who);finish.onclick=()=>completeTask(t,card,finish);card.append(finish)}list.append(swipeRow(card,t))}}
  if(!rows.length){const p=document.createElement('p');p.textContent='这里还没有事项';list.append(p)}
 }
 el('ownerFilter').onchange=e=>{mode=e.target.value;render()};
 el('statusFilter').onchange=e=>{statusMode=e.target.value;render()};
 el('signin').onsubmit=async e=>{e.preventDefault();try{await api('login',{code:el('code').value});el('code').value='';msg('');await refresh()}catch(e){msg(e.message)}};
 for(const [i,d] of [...'日一二三四五六'].entries()){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=i;l.append(c,d);el('days').append(l)}
-function fields(){el('owner').disabled=el('privateTask').checked;if(el('privateTask').checked){el('owner').value=who;el('individual').checked=false}el('intervalLabel').hidden=el('repeat').value!=='custom';el('interval').disabled=!!editing&&el('editScope').value!=='future';const future=el('editScope').value==='future';el('repeat').disabled=!!editing&&el('editScope').value!=='future';el('repeat').querySelector('[value=weekly]').disabled=!!editing&&!future;el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||(!!editing&&!future)}
+function fields(){el('cycleHint').hidden=el('repeat').value==='once';el('owner').disabled=el('privateTask').checked;if(el('privateTask').checked){el('owner').value=who;el('individual').checked=false}el('intervalLabel').hidden=el('repeat').value!=='custom';el('interval').disabled=!!editing&&el('editScope').value!=='future';const future=el('editScope').value==='future';el('repeat').disabled=!!editing&&el('editScope').value!=='future';el('repeat').querySelector('[value=weekly]').disabled=!!editing&&!future;el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||(!!editing&&!future)}
 el('privateTask').onchange=el('repeat').onchange=el('owner').onchange=el('editScope').onchange=fields;
 function openForm(t){editing=t;el('hour').value=t?.hour==null?'':String(t.hour);el('privateTask').checked=!!t?.privateTo;el('interval').value=t?.interval||1;el('repeat').querySelector('[value=months]').hidden=t?.repeat!=='months';el('editScope').value='single';el('scopeLabel').hidden=!t||t.repeat==='once';el('formError').textContent='';el('heading').textContent=t?(t.repeat!=='once'?'编辑循环事项':'编辑事项'):'新建事项';
  el('priority').value=t?.priority==='urgent'?'important':t?.priority||'normal';el('titleField').value=t?.title||'';el('date').value=t?.date||(calendarMode?selectedDay:'');el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
  el('individual').checked=!!t?.individual;for(const c of el('days').querySelectorAll('input'))c.checked=t?.days.includes(+c.value)||false;fields();el('dialog').showModal()}
 el('add').onclick=()=>openForm(null);el('cancel').onclick=()=>el('dialog').close();
 el('edit').onsubmit=async e=>{e.preventDefault();const v={hour:el('hour').value===''?null:Number(el('hour').value),private:el('privateTask').checked,interval:Number(el('interval').value),scope:el('editScope').value,priority:el('priority').value,title:el('titleField').value,date:el('date').value,owner:el('owner').value,repeat:el('repeat').value,individual:el('individual').checked,days:[...el('days').querySelectorAll(':checked')].map(c=>+c.value)};
- try{await api(editing?'edit':'create',{...v,id:editing?.id,rev:editing?.rev});el('dialog').close();msg(editing?'已修改':'已添加');try{await refresh()}catch{msg('已保存，刷新列表时连接失败，请下拉刷新')}}catch(e){msg(e.message)}};
+ try{await api(editing?'edit':'create',{...v,id:editing?.id,rev:editing?.rev});el('dialog').close();msg(editing?(editing.series&&v.date!==editing.date?'已改期，后续周期已同步更新':'已修改'):'已添加');try{await refresh()}catch{msg('已保存，刷新列表时连接失败，请下拉刷新')}}catch(e){msg(e.message)}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>msg(e.message));
 function pushKey(){return Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))}
 async function connectNotifications(){
@@ -166,3 +166,24 @@ async function finishPull(){
 }
 document.addEventListener('touchend',finishPull,{passive:true});
 document.addEventListener('touchcancel',()=>{pullStart=null;pullDistance=0;el('pullStatus').hidden=true},{passive:true});
+
+let celebrationTimer,celebrationLayer;
+function celebrate(task,fullyDone){
+ const lines=task.owner==='12'?(fullyDone?['默契 +1！这件事一起搞定啦。','一起完成，一起为今天鼓掌！']:['你的打卡完成啦！今天也在认真坚持。','属于你的这一份，完成得很棒！']):['又搞定一件，给自己一个赞！','说到做到！今天的努力，算数。','小小的完成，也是实实在在的进步。','这件事，拿下！给认真的自己鼓鼓掌。'];
+ msg('✓ '+lines[Math.floor(Math.random()*lines.length)]);el('feedback').classList.add('success-feedback');
+ clearTimeout(celebrationTimer);celebrationLayer?.remove();
+ if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+ celebrationLayer=document.createElement('div');celebrationLayer.className='celebration';celebrationLayer.setAttribute('aria-hidden','true');
+ const colors=['#4caa8a','#f5bc59','#8b83da','#ee8f9f','#75b9d6'];
+ for(let i=0;i<24;i++){const bit=document.createElement('i');bit.style.setProperty('--x',(Math.random()*90+5)+'vw');bit.style.setProperty('--drift',(Math.random()*160-80)+'px');bit.style.setProperty('--delay',(Math.random()*180)+'ms');bit.style.setProperty('--spin',(Math.random()*600-300)+'deg');bit.style.background=colors[i%colors.length];celebrationLayer.append(bit)}
+ document.body.append(celebrationLayer);celebrationTimer=setTimeout(()=>{celebrationLayer?.remove();celebrationLayer=null},1600);
+}
+async function completeTask(task,card,button){
+ button.disabled=true;button.textContent='正在完成…';
+ try{await api('done',{id:task.id,rev:task.rev})}catch(e){button.disabled=false;button.textContent=task.individual?'打卡':'完成';msg(e.message);return}
+ const fullyDone=!task.individual||[...task.owner].every(id=>id===who||task.checked?.includes(id));
+ card.classList.add('completion-success');button.textContent=fullyDone?'✓ 已完成':'✓ 已打卡';
+ celebrate(task,fullyDone);
+ if(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)await new Promise(resolve=>setTimeout(resolve,500));
+ try{await refresh()}catch{msg('已完成，列表暂未刷新，请下拉刷新')}
+}
