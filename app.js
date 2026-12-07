@@ -2,7 +2,10 @@ const el=id=>document.getElementById(id);
 let tasks=[],who='',key='',mode='all',editing=null;
 let completedExpanded=false;
 let statusMode='all',requestNumber=0,saving=false;
+let settingsMode=false;
 let calendarMode=false,selectedDay='',month=new Date(Date.now()+8*3600000).toISOString().slice(0,7);
+const APP_VERSION='1.16.0';
+let userPreferences={"theme":"forest","rev":0,"notifications":{"enabled":true,"digestEnabled":true,"digestHour":10,"hourlyEnabled":true,"importantEnabled":true,"importantHour":22,"collaborationEnabled":true,"catchUpEnabled":true}},preferencesDirty=false,preferencesBusy=false;
 const priorities={normal:'普通',important:'重要',urgent:'重要'};
 const dateLabel=d=>d?d+' 星期'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()]:'日期待定';
 let feedbackTimer;
@@ -21,13 +24,15 @@ async function api(path,data){
  if(!res.ok)throw Error(v.error||'网络请求失败');return v;
 }
 function viewMonth(){return calendarMode?month:new Date(Date.parse(today()+'T00:00:00Z')+14*86400000).toISOString().slice(0,7)}
-function applySnapshot(v){tasks=v.tasks;who=v.who;key=v.publicKey;el('appTitle').textContent=v.title;document.title=v.title;el('rename').hidden=false;el('login').hidden=true;el('app').hidden=false;el('add').hidden=false;render()}
+function applySnapshot(v){if(who&&who!==v.who)preferencesDirty=false;tasks=v.tasks;who=v.who;key=v.publicKey;if(v.preferences&&!preferencesBusy){userPreferences=v.preferences;applyTheme(userPreferences.theme)}el('appTitle').textContent=v.title;document.title=v.title;el('rename').hidden=false;el('login').hidden=true;el('app').hidden=false;el('add').hidden=false;render()}
 async function refresh(){
  if(saving)return;
  const request=++requestNumber,v=await api('list?month='+viewMonth());if(request!==requestNumber||saving)return;applySnapshot(v);
 }
 const today=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 function render(){
+ el('settingsPanel').hidden=!settingsMode;el('settingsView').setAttribute('aria-pressed',settingsMode);el('add').hidden=settingsMode;el('rename').hidden=settingsMode;
+ if(settingsMode){el('calendar').hidden=true;el('listHome').hidden=true;el('filters').hidden=true;el('notificationSettings').hidden=false;el('listView').setAttribute('aria-pressed',false);el('calendarView').setAttribute('aria-pressed',false);el('settingsIdentity').textContent=memberName(who)+'的个人设置 · 不影响另一人';renderThemes();if(!preferencesDirty&&!preferencesBusy)fillPreferences();return}
  const list=el('list');list.replaceChildren();
  el('ownerFilter').value=mode;el('statusFilter').value=statusMode;
  const ownerMatch=t=>mode==='mine'?t.owner.includes(who):mode==='other'?t.owner===(who==='1'?'2':'1'):mode==='together'?t.owner==='12':true;
@@ -84,11 +89,11 @@ el('notify').onclick=async()=>{el('notify').disabled=true;try{await connectNotif
 el('test').onclick=async()=>{el('test').disabled=true;try{let sub=await connectNotifications();try{await api('test',{endpoint:sub.endpoint})}catch(e){if(!e.message.includes('订阅已失效'))throw e;await sub.unsubscribe();sub=await connectNotifications();await api('test',{endpoint:sub.endpoint})}msg('Apple 已接收测试通知，请查看通知中心')}catch(e){msg(e.message)}finally{el('test').disabled=false}};
 const splashStarted=Date.now();
 refresh().catch(e=>{if(el('login').hidden)msg(e.message)}).finally(()=>setTimeout(()=>{el('splash').hidden=true},Math.max(0,900-(Date.now()-splashStarted))));
-setTimeout(()=>{el('splash').hidden=true},6000);setInterval(()=>{if(!document.hidden&&el('login').hidden&&!document.querySelector('.swipe-row.revealed')&&!el('dialog').open&&!el('taskDialog').open&&!el('dayDialog').open)refresh().catch(e=>msg(e.message))},15000);
+setTimeout(()=>{el('splash').hidden=true},6000);setInterval(()=>{if(!document.hidden&&el('login').hidden&&!document.querySelector('.swipe-row.revealed')&&!el('dialog').open&&!el('taskDialog').open&&!el('dayDialog').open&&!settingsMode)refresh().catch(e=>msg(e.message))},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&who)refresh().catch(e=>msg(e.message))});
 
 function renderCalendar(rows){
- el('listHome').append(el('list'));el('listHome').hidden=calendarMode;el('filters').hidden=calendarMode;el('notificationSettings').hidden=calendarMode;
+ el('listHome').append(el('list'));el('listHome').hidden=calendarMode;el('filters').hidden=calendarMode;el('notificationSettings').hidden=true;
  if(calendarMode&&selectedDay){el('dayListSlot').append(el('list'));el('dayTitle').textContent=dateLabel(selectedDay);const items=rows.filter(t=>t.date===selectedDay);el('daySummary').textContent=items.filter(t=>!t.done).length+' 项待完成 · '+items.filter(t=>t.done).length+' 项已完成'}
  el('calendar').hidden=!calendarMode;
  el('listView').setAttribute('aria-pressed',!calendarMode);
@@ -117,8 +122,8 @@ async function changeMonth(offset){
  const next=date.toISOString().slice(0,7),previous=month;month=next;selectedDay='';
  try{await refresh();msg('')}catch(e){month=previous;msg(e.message)}
 }
-el('calendarView').onclick=()=>{calendarMode=true;selectedDay='';render();window.scrollTo?.({top:0,behavior:'auto'});refresh().catch(e=>msg(e.message))};
-el('listView').onclick=()=>{if(el('dayDialog').open)el('dayDialog').close();calendarMode=false;selectedDay='';render()};
+el('calendarView').onclick=()=>{settingsMode=false;calendarMode=true;selectedDay='';render();window.scrollTo?.({top:0,behavior:'auto'});refresh().catch(e=>msg(e.message))};
+el('listView').onclick=()=>{settingsMode=false;if(el('dayDialog').open)el('dayDialog').close();calendarMode=false;selectedDay='';render()};
 el('prevMonth').onclick=()=>changeMonth(-1);el('nextMonth').onclick=()=>changeMonth(1);
 el('thisMonth').onclick=()=>{month=today().slice(0,7);selectedDay='';refresh().catch(e=>msg(e.message))};
 function openDay(date){selectedDay=date;render();el('dayDialog').showModal()}
@@ -257,3 +262,25 @@ el('noteForm').onsubmit=async e=>{
  noteSaving=true;noteClientId=noteClientId||crypto.randomUUID();el('saveNote').disabled=true;el('noteText').disabled=true;el('closeDetail').disabled=true;el('saveNote').textContent='正在保存…';
  try{const data=await api('note',{id:detailTask.id,note,clientId:noteClientId});renderTaskHistory(data);el('noteText').value='';noteClientId=null;msg('备注已添加')}catch(e){msg(e.message)}finally{noteSaving=false;el('saveNote').disabled=false;el('noteText').disabled=false;el('closeDetail').disabled=false;el('saveNote').textContent='添加备注'}
 };
+
+const themeChoices=[['forest','苔绿','#42795f','#f3f7f2','#dfece0'],['ocean','晴空','#347ca3','#f0f7fc','#dceef9'],['lavender','雾紫','#7762b8','#f6f3fc','#e9e1f7'],['apricot','暖杏','#b16c3d','#fff7ed','#f7e5cf'],['night','夜色','#9bc8ab','#151e1c','#293b34']];
+const preferenceFields={enabled:'notifyEnabled',digestEnabled:'digestEnabled',digestHour:'digestHour',hourlyEnabled:'hourlyEnabled',importantEnabled:'importantEnabled',importantHour:'importantHour',collaborationEnabled:'collaborationEnabled',catchUpEnabled:'catchUpEnabled'};
+function applyTheme(theme){const id=themeChoices?.some(t=>t[0]===theme)?theme:'forest';document.documentElement.dataset.theme=id;const colors={forest:'#42795f',ocean:'#347ca3',lavender:'#7762b8',apricot:'#b16c3d',night:'#151e1c'};document.querySelector('meta[name="theme-color"]')?.setAttribute('content',colors[id]);try{if(who)localStorage.setItem('family-todo:theme:'+who,id)}catch{}}
+function renderThemes(){const box=el('themeChoices');box.replaceChildren();for(const [id,name,accent,page,soft] of themeChoices){const button=document.createElement('button');button.type='button';button.className='theme-choice';button.disabled=preferencesBusy;button.setAttribute('aria-pressed',document.documentElement.dataset.theme===id);const preview=document.createElement('span');preview.className='theme-preview';preview.style.background=page;for(const color of [accent,soft,accent]){const swatch=document.createElement('i');swatch.style.background=color;preview.append(swatch)}const label=document.createElement('span');label.textContent=name;button.append(preview,label);button.onclick=()=>chooseTheme(id);box.append(button)}}
+async function chooseTheme(theme){if(preferencesBusy)return;preferencesBusy=true;const previous=userPreferences.theme;applyTheme(theme);renderThemes();el('savePreferences').disabled=true;
+ try{const result=await api('preferences',{rev:userPreferences.rev,theme});userPreferences=result.preferences;msg('已切换为'+themeChoices.find(t=>t[0]===theme)[1]+'主题')}catch(e){applyTheme(previous);msg(e.message)}finally{preferencesBusy=false;el('savePreferences').disabled=false;renderThemes()}}
+function fillPreferences(){for(const [name,id] of Object.entries(preferenceFields)){if(name.endsWith('Hour'))el(id).value=String(userPreferences.notifications[name]);else el(id).checked=userPreferences.notifications[name]}updateNotificationControls()}
+function notificationDraft(){const result={};for(const [name,id] of Object.entries(preferenceFields))result[name]=name.endsWith('Hour')?Number(el(id).value):el(id).checked;return result}
+function updateNotificationControls(){const p=notificationDraft();el('notificationOptions').disabled=!p.enabled;el('digestHour').disabled=!p.digestEnabled;el('importantHour').disabled=!p.importantEnabled;const parts=[];if(p.digestEnabled)parts.push('每天 '+String(p.digestHour).padStart(2,'0')+':00 汇总');if(p.hourlyEnabled)parts.push('事项整点提醒');if(p.importantEnabled)parts.push('重要事项前一天 '+String(p.importantHour).padStart(2,'0')+':00 提醒');if(p.collaborationEnabled)parts.push('共同事项变更提醒');el('notificationPreview').textContent=p.enabled?(parts.length?parts.join('；'):'已关闭所有自动提醒类型'):'已暂停你的全部自动提醒；手动测试仍可使用'}
+for(const id of ['digestHour','importantHour']){el(id).replaceChildren();for(let h=0;h<24;h++){const option=document.createElement('option');option.value=String(h);option.textContent=String(h).padStart(2,'0')+':00';el(id).append(option)}}
+for(const id of Object.values(preferenceFields))el(id).onchange=()=>{preferencesDirty=true;updateNotificationControls()};
+el('preferencesForm').onsubmit=async e=>{e.preventDefault();if(preferencesBusy)return;const notifications=notificationDraft();preferencesBusy=true;el('savePreferences').disabled=true;el('savePreferences').textContent='正在保存…';
+ const controls=[...el('preferencesForm').querySelectorAll('input,select')].map(node=>[node,node.disabled]);for(const [node] of controls)node.disabled=true;
+ try{const result=await api('preferences',{rev:userPreferences.rev,notifications});userPreferences=result.preferences;preferencesDirty=false;msg('你的通知设置已保存')}catch(e){msg(e.message)}finally{preferencesBusy=false;for(const [node,disabled] of controls)node.disabled=disabled;el('savePreferences').disabled=false;el('savePreferences').textContent='保存通知设置';updateNotificationControls();renderThemes()}
+};
+let versionsLoaded=false,versionsLoading=false;
+async function loadVersions(){if(versionsLoaded||versionsLoading)return;versionsLoading=true;el('versionStatus').textContent='正在加载更新记录…';el('retryVersions').hidden=true;
+ try{const r=await fetch('./releases.json?v='+APP_VERSION,{cache:'no-cache'});if(!r.ok)throw Error('更新记录加载失败');const releases=await r.json();if(!Array.isArray(releases))throw Error('更新记录暂不可用');const list=el('versionHistory');list.replaceChildren();for(const release of releases){const entry=document.createElement('details');entry.className='version-entry';entry.open=release.version===APP_VERSION;const summary=document.createElement('summary');summary.textContent='v'+release.version+' · '+release.date+(release.version===APP_VERSION?' · 当前版本':'');const title=document.createElement('p');title.textContent=release.title;const changes=document.createElement('ul');for(const text of release.changes){const item=document.createElement('li');item.textContent=text;changes.append(item)}entry.append(summary,title,changes);list.append(entry)}versionsLoaded=true;el('versionStatus').textContent='早期版本未正式编号，历史编号按已有发布记录补齐。'}catch(e){el('versionStatus').textContent=e.message;el('retryVersions').hidden=false}finally{versionsLoading=false}}
+el('retryVersions').onclick=loadVersions;
+el('settingsView').onclick=()=>{settingsMode=true;calendarMode=false;selectedDay='';render();window.scrollTo?.({top:0,behavior:'auto'});loadVersions();refresh().catch(e=>msg(e.message))};
+
