@@ -33,7 +33,7 @@ function render(){
  const filtered=tasks.filter(t=>(statusMode==='all'||(statusMode==='done'?!!t.done:!t.done))&&ownerMatch(t));
  renderCalendar(filtered);
  const horizon=new Date(Date.parse(today()+'T00:00:00Z')+14*86400000).toISOString().slice(0,10);
- const rows=filtered.filter(t=>calendarMode?(t.date?.startsWith(month)&&(!selectedDay||t.date===selectedDay)):(t.done||!t.date||t.date<=horizon)).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
+ const rows=filtered.filter(t=>calendarMode?(t.date?.startsWith(month)&&(!selectedDay||t.date===selectedDay)):(t.done||!t.date||t.date<=horizon)).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||((a.hour??24)-(b.hour??24)));
  const groups=new Map();
  for(const t of rows){const group=t.done?'已完成':!t.date?'待安排':t.date<today()?'待改期':t.date===today()?'今天':'接下来（近14天内）';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
  for(const [group,items] of groups){const h=document.createElement('h2');h.textContent=group;list.append(h);
@@ -84,6 +84,7 @@ setTimeout(()=>{el('splash').hidden=true},6000);setInterval(()=>{if(!document.hi
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&who)refresh().catch(e=>msg(e.message))});
 
 function renderCalendar(rows){
+ el('listHome').append(el('list'));
  el('calendar').hidden=!calendarMode;
  el('listView').setAttribute('aria-pressed',!calendarMode);
  el('calendarView').setAttribute('aria-pressed',calendarMode);
@@ -99,11 +100,18 @@ function renderCalendar(rows){
  for(let i=1;i<=last.getUTCDate();i++){
   const date=month+'-'+String(i).padStart(2,'0'),button=document.createElement('button');
   button.textContent=String(i);button.className=date===today()?'current':'';
-  button.setAttribute('aria-pressed',selectedDay===date);
+  button.setAttribute('aria-pressed',selectedDay===date);button.setAttribute('aria-expanded',selectedDay===date);if(selectedDay===date)button.setAttribute('aria-controls','selectedAgenda');
   const items=rows.filter(t=>t.date===date);
   button.setAttribute('aria-label',dateLabel(date)+'，'+items.length+'项');
-  for(const t of items){const line=document.createElement('span');line.className='event '+(t.priority||'normal');line.textContent=(t.done?'✓ ':'')+(t.hour==null?'':t.hour+'时 ')+t.title;line.title=t.title;button.append(line)}
-  button.onclick=()=>{selectedDay=date;render();el('dayLabel').scrollIntoView({behavior:'smooth',block:'nearest'})};grid.append(button);
+  for(const t of items.slice(0,2)){const line=document.createElement('span');line.className='event '+(t.priority||'normal');line.textContent=(t.done?'✓ ':'')+(t.hour==null?'':t.hour+'时 ')+t.title;line.title=t.title;button.append(line)}
+  if(items.length>2){const more=document.createElement('small');more.className='day-more';more.textContent='还有 '+(items.length-2)+' 项';button.append(more)}
+  button.onclick=()=>{selectedDay=selectedDay===date?'':date;render();el('selectedAgenda')?.scrollIntoView?.({behavior:'smooth',block:'nearest'})};grid.append(button);
+  const offset=(first.getUTCDay()+6)%7;
+  if(selectedDay&&Math.floor((Number(selectedDay.slice(-2))-1+offset)/7)===Math.floor((i-1+offset)/7)&&((i+offset)%7===0||i===last.getUTCDate())){
+   const panel=document.createElement('section');panel.id='selectedAgenda';panel.className='day-expansion';panel.setAttribute('aria-label',dateLabel(selectedDay)+'的事项');
+   const header=document.createElement('div');header.className='agenda-heading';const title=document.createElement('strong');title.textContent=dateLabel(selectedDay);const close=document.createElement('button');close.textContent='收起';close.onclick=()=>{selectedDay='';render()};header.append(title,close);panel.append(header);
+   const count=document.createElement('small');count.textContent='共 '+rows.filter(t=>t.date===selectedDay).length+' 项 · 按时间排列';panel.append(count,el('list'));grid.append(panel);
+  }
  }
 }
 async function changeMonth(offset){
@@ -199,3 +207,4 @@ async function completeTask(task,card,button){
  if(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)await new Promise(resolve=>setTimeout(resolve,500));
  try{await refresh()}catch{msg('已完成，列表暂未刷新，请下拉刷新')}
 }
+
