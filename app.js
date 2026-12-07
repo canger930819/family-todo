@@ -2,10 +2,10 @@ const el=id=>document.getElementById(id);
 let tasks=[],who='',key='',mode='all',editing=null;
 let completedExpanded=false;
 let statusMode='all',requestNumber=0,saving=false;
-let settingsMode=false;
+let settingsMode=false,settingsPage='home';
 let calendarMode=false,selectedDay='',month=new Date(Date.now()+8*3600000).toISOString().slice(0,7);
 const APP_VERSION='1.16.0';
-let userPreferences={"theme":"forest","rev":0,"notifications":{"enabled":true,"digestEnabled":true,"digestHour":10,"hourlyEnabled":true,"importantEnabled":true,"importantHour":22,"collaborationEnabled":true,"catchUpEnabled":true}},preferencesDirty=false,preferencesBusy=false;
+let userPreferences={"theme":"forest","rev":0,"notifications":{"enabled":true,"digestEnabled":true,"digestHour":10,"hourlyEnabled":true,"importantEnabled":true,"importantHour":22,"collaborationEnabled":true}},preferencesDirty=false,preferencesBusy=false;
 const priorities={normal:'普通',important:'重要',urgent:'重要'};
 const dateLabel=d=>d?d+' 星期'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()]:'日期待定';
 let feedbackTimer;
@@ -32,7 +32,7 @@ async function refresh(){
 const today=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 function render(){
  el('settingsPanel').hidden=!settingsMode;el('settingsView').setAttribute('aria-pressed',settingsMode);el('add').hidden=settingsMode;el('rename').hidden=settingsMode;
- if(settingsMode){el('calendar').hidden=true;el('listHome').hidden=true;el('filters').hidden=true;el('notificationSettings').hidden=false;el('listView').setAttribute('aria-pressed',false);el('calendarView').setAttribute('aria-pressed',false);el('settingsIdentity').textContent=memberName(who)+'的个人设置 · 不影响另一人';renderThemes();if(!preferencesDirty&&!preferencesBusy)fillPreferences();return}
+ if(settingsMode){el('calendar').hidden=true;el('listHome').hidden=true;el('filters').hidden=true;el('notificationSettings').hidden=false;el('listView').setAttribute('aria-pressed',false);el('calendarView').setAttribute('aria-pressed',false);el('settingsIdentity').textContent=memberName(who)+'的个人设置 · 不影响另一人';renderSettingsPage();return}
  const list=el('list');list.replaceChildren();
  el('ownerFilter').value=mode;el('statusFilter').value=statusMode;
  const ownerMatch=t=>mode==='mine'?t.owner.includes(who):mode==='other'?t.owner===(who==='1'?'2':'1'):mode==='together'?t.owner==='12':true;
@@ -264,7 +264,7 @@ el('noteForm').onsubmit=async e=>{
 };
 
 const themeChoices=[['forest','苔绿','#42795f','#f3f7f2','#dfece0'],['ocean','晴空','#347ca3','#f0f7fc','#dceef9'],['lavender','雾紫','#7762b8','#f6f3fc','#e9e1f7'],['apricot','暖杏','#b16c3d','#fff7ed','#f7e5cf'],['night','夜色','#9bc8ab','#151e1c','#293b34']];
-const preferenceFields={enabled:'notifyEnabled',digestEnabled:'digestEnabled',digestHour:'digestHour',hourlyEnabled:'hourlyEnabled',importantEnabled:'importantEnabled',importantHour:'importantHour',collaborationEnabled:'collaborationEnabled',catchUpEnabled:'catchUpEnabled'};
+const preferenceFields={enabled:'notifyEnabled',digestEnabled:'digestEnabled',digestHour:'digestHour',hourlyEnabled:'hourlyEnabled',importantEnabled:'importantEnabled',importantHour:'importantHour',collaborationEnabled:'collaborationEnabled'};
 function applyTheme(theme){const id=themeChoices?.some(t=>t[0]===theme)?theme:'forest';document.documentElement.dataset.theme=id;const colors={forest:'#42795f',ocean:'#347ca3',lavender:'#7762b8',apricot:'#b16c3d',night:'#151e1c'};document.querySelector('meta[name="theme-color"]')?.setAttribute('content',colors[id]);try{if(who)localStorage.setItem('family-todo:theme:'+who,id)}catch{}}
 function renderThemes(){const box=el('themeChoices');box.replaceChildren();for(const [id,name,accent,page,soft] of themeChoices){const button=document.createElement('button');button.type='button';button.className='theme-choice';button.disabled=preferencesBusy;button.setAttribute('aria-pressed',document.documentElement.dataset.theme===id);const preview=document.createElement('span');preview.className='theme-preview';preview.style.background=page;for(const color of [accent,soft,accent]){const swatch=document.createElement('i');swatch.style.background=color;preview.append(swatch)}const label=document.createElement('span');label.textContent=name;button.append(preview,label);button.onclick=()=>chooseTheme(id);box.append(button)}}
 async function chooseTheme(theme){if(preferencesBusy)return;preferencesBusy=true;const previous=userPreferences.theme;applyTheme(theme);renderThemes();el('savePreferences').disabled=true;
@@ -282,5 +282,22 @@ let versionsLoaded=false,versionsLoading=false;
 async function loadVersions(){if(versionsLoaded||versionsLoading)return;versionsLoading=true;el('versionStatus').textContent='正在加载更新记录…';el('retryVersions').hidden=true;
  try{const r=await fetch('./releases.json?v='+APP_VERSION,{cache:'no-cache'});if(!r.ok)throw Error('更新记录加载失败');const releases=await r.json();if(!Array.isArray(releases))throw Error('更新记录暂不可用');const list=el('versionHistory');list.replaceChildren();for(const release of releases){const entry=document.createElement('details');entry.className='version-entry';entry.open=release.version===APP_VERSION;const summary=document.createElement('summary');summary.textContent='v'+release.version+' · '+release.date+(release.version===APP_VERSION?' · 当前版本':'');const title=document.createElement('p');title.textContent=release.title;const changes=document.createElement('ul');for(const text of release.changes){const item=document.createElement('li');item.textContent=text;changes.append(item)}entry.append(summary,title,changes);list.append(entry)}versionsLoaded=true;el('versionStatus').textContent='早期版本未正式编号，历史编号按已有发布记录补齐。'}catch(e){el('versionStatus').textContent=e.message;el('retryVersions').hidden=false}finally{versionsLoading=false}}
 el('retryVersions').onclick=loadVersions;
-el('settingsView').onclick=()=>{settingsMode=true;calendarMode=false;selectedDay='';render();window.scrollTo?.({top:0,behavior:'auto'});loadVersions();refresh().catch(e=>msg(e.message))};
+el('settingsView').onclick=()=>{settingsPage='home';settingsMode=true;calendarMode=false;selectedDay='';render();window.scrollTo?.({top:0,behavior:'auto'});refresh().catch(e=>msg(e.message))};
 
+
+function renderSettingsPage(){
+ el('settingsHome').hidden=settingsPage!=='home';el('settingsBack').hidden=settingsPage==='home';el('settingsIdentity').hidden=settingsPage!=='home';
+ const pages={theme:['settingsThemePage','外观主题'],notifications:['settingsNotificationsPage','通知设置'],versions:['settingsVersionsPage','版本与更新']};
+ el('settingsTitle').textContent=settingsPage==='home'?'设置':pages[settingsPage][1];
+ for(const [page,[id]] of Object.entries(pages))el(id).hidden=settingsPage!==page;
+ el('themeSummary').textContent=themeChoices.find(t=>t[0]===userPreferences.theme)?.[1]||'苔绿';
+ el('notificationsSummary').textContent=preferencesDirty?'有未保存的更改':userPreferences.notifications.enabled?'自定义提醒时间与方式':'自动提醒已关闭';
+ if(settingsPage==='theme')renderThemes();
+ if(settingsPage==='notifications'&&!preferencesDirty&&!preferencesBusy)fillPreferences();
+ if(settingsPage==='versions')loadVersions();
+}
+function openSettingsPage(page){settingsPage=page;renderSettingsPage();window.scrollTo?.({top:0,behavior:'auto'})}
+el('openThemeSettings').onclick=()=>openSettingsPage('theme');
+el('openNotificationSettings').onclick=()=>openSettingsPage('notifications');
+el('openVersionSettings').onclick=()=>openSettingsPage('versions');
+el('settingsBack').onclick=()=>openSettingsPage('home');
