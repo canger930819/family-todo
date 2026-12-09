@@ -56,8 +56,16 @@ el('ownerFilter').onchange=e=>{mode=e.target.value;render()};
 el('statusFilter').onchange=e=>{statusMode=e.target.value;render()};
 el('signin').onsubmit=async e=>{e.preventDefault();try{await api('login',{code:el('code').value});el('code').value='';msg('');await refresh()}catch(e){msg(e.message)}};
 for(const [i,d] of [...'日一二三四五六'].entries()){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=i;l.append(c,d);el('days').append(l)}
-function fields(){el('cycleHint').hidden=el('repeat').value==='once';el('owner').disabled=el('privateTask').checked;if(el('privateTask').checked){el('owner').value=who;el('individual').checked=false}el('intervalLabel').hidden=el('repeat').value!=='custom';el('interval').disabled=!!editing&&el('editScope').value!=='future';const future=el('editScope').value==='future';el('repeat').disabled=!!editing&&el('editScope').value!=='future';el('repeat').querySelector('[value=weekly]').disabled=!!editing&&!future;el('split').hidden=el('owner').value!=='12';el('days').hidden=el('repeat').value!=='weekly'||(!!editing&&!future)}
-el('privateTask').onchange=el('repeat').onchange=el('owner').onchange=el('editScope').onchange=fields;
+function fields(){
+ const repeat=el('repeat').value,days=[...el('days').querySelectorAll('input')].filter(c=>c.checked).map(c=>+c.value).sort();
+ const changed=!!editing&&(repeat!==editing.repeat||(repeat==='custom'&&Number(el('interval').value)!==editing.interval)||(repeat==='weekly'&&JSON.stringify(days)!==JSON.stringify([...(editing.days||[])].sort())));
+ el('repeat').disabled=false;el('repeat').querySelector('[value=weekly]').disabled=false;el('interval').disabled=false;
+ el('scopeLabel').hidden=!editing||(editing.repeat==='once'&&!changed);el('editScope').querySelector('[value=single]').disabled=changed;if(changed)el('editScope').value='future';
+ el('cycleHint').hidden=repeat==='once'&&!changed;el('cycleHint').textContent=changed?(repeat==='once'?'保存后仅保留本次事项，后续未完成的循环将停止；已完成记录保留。':'保存后，本次及以后的未完成事项按新规则安排；已完成记录保留。'):'改期或自动延期后，后续未完成事项会同步调整，保持循环周期；每周的星期也会随之顺移。';
+ el('owner').disabled=el('privateTask').checked;if(el('privateTask').checked){el('owner').value=who;el('individual').checked=false}
+ el('intervalLabel').hidden=repeat!=='custom';el('split').hidden=el('owner').value!=='12';el('days').hidden=repeat!=='weekly';
+}
+el('privateTask').onchange=el('repeat').onchange=el('owner').onchange=el('editScope').onchange=el('interval').onchange=el('days').onchange=fields;
 function openForm(t){editing=t;el('hour').value=t?.hour==null?'':String(t.hour);el('privateTask').checked=!!t?.privateTo;el('interval').value=t?.interval||1;el('repeat').querySelector('[value=months]').hidden=t?.repeat!=='months';el('editScope').value='single';el('scopeLabel').hidden=!t||t.repeat==='once';el('formError').textContent='';el('heading').textContent=t?(t.repeat!=='once'?'编辑循环事项':'编辑事项'):'新建事项';
  el('priority').value=t?.priority==='urgent'?'important':t?.priority||'normal';el('titleField').value=t?.title||'';el('date').value=t?.date||(calendarMode?selectedDay:'');el('owner').value=t?.owner||who;el('repeat').value=t?.repeat||'once';el('repeat').disabled=!!t?.series;el('repeat').querySelector('[value=weekly]').disabled=!!t&&!t.series;
  el('individual').checked=!!t?.individual;for(const c of el('days').querySelectorAll('input'))c.checked=t?.days.includes(+c.value)||false;fields();el('dialog').showModal()}
